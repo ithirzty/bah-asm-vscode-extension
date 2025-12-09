@@ -1,0 +1,572 @@
+#import "iostream.bah"
+#import "string.bah"
+#import "time.bah"
+#import "json.bah"
+#import "object.bah"
+#import "queue.bah"
+#import "path.bah"
+#import "exec.bah"
+
+logMsg(s str) {
+return
+    fs = fileStream{}
+    fs.open("log.txt", "a")
+    fs.writeFile(s)
+    fs.writeFile("\n")
+    fs.close()
+}
+
+#include "./prot/lsp.bah"
+
+#import "./analyzer.bah"
+
+
+
+currentWorkingDir = "."
+currentMainFile = "main.bah"
+
+isAlive() bool {
+    return true
+}
+
+handleInitialize(req request*) {
+    resp = InitializeResult{}
+    resp.capabilities = ServerCapabilities {
+        textDocumentSync: TextDocumentSyncIncremental
+        hoverProvider: true
+    }
+    resp.capabilities.completionProvider = CompletionOptions {
+        resolveProvider: true
+    }
+
+    resp.capabilities.definition = DefinitionClientCapabilities {
+        linkSupport: true
+    }
+
+    resp.serverInfo = ServerInfo {
+        name: "bahlanguageserver"
+    }
+
+    currentDir = req.body.get("params").get("rootPath").str()
+
+    id = strToInt(req.body.get("id").str())
+    sendResponse(resp, id)
+}
+
+handleCompletion(req request*) {
+    cr = CompletionRequest{}
+    params = req.body.get("params")
+    params.scan(cr)
+    id = strToInt(req.body.get("id").str())
+
+    fileLoc = cr.textDocument.uri
+    fileLoc = fileLoc[7:len(fileLoc)]
+
+    cs = []CompletionItem
+
+
+    i=0; for i < len(parserCtx.functions), i++ {
+        cs[len(cs)] = CompletionItem {
+            label: parserCtx.functions[i].name
+            kind: CompletionItemKindFunction
+            data: parserCtx.functions[i].loc.toStr()
+        }
+    }
+
+    i=0; for i < len(parserCtx.types), i++ {
+        if parserCtx.types[i].type == BAH_TYPE_STRCT {
+            cs[len(cs)] = CompletionItem {
+                label: parserCtx.types[i].child.name
+                kind: CompletionItemKindClass
+                data: parserCtx.types[i].loc.toStr()
+            }
+        }
+    }
+
+    i=0; for i < len(parserCtx.variables), i++ {
+        v = parserCtx.variables[i]
+
+        file = v.from.file
+        line = v.from.line
+
+        if v.scope != 0 {
+            if fileLoc != file {
+                continue
+            }
+            if cr.position.line+1 < line || cr.position.line+1 > v.to.line {
+                continue
+            }
+        }
+
+        kind = CompletionItemKindVariable
+        if v.isConst {
+            kind = CompletionItemKindConstant
+        }
+
+        cs[len(cs)] = CompletionItem {
+            label: v.name
+            kind: kind
+            data: v.from.toStr()
+        }
+    }
+
+    cl = CompletionList{
+        isIncomplete: false
+        items: cs
+    }
+    sendResponse(cl, id)
+}
+
+handleResolveCompletion(req request*) {
+    cr = CompletionItem{}
+    req.body.get("params").scan(cr)
+    id = strToInt(req.body.get("id").str())
+
+    if cr.kind == CompletionItemKindFunction {
+        i=0; for i < len(parserCtx.functions), i++ {
+            fn = parserCtx.functions[i]
+            path = fn.loc.toStr()
+            if path == cr.data && fn.name == cr.label {
+                args = ""
+                currArg = fn.type.child
+                for currArg != null, currArg = currArg.next {
+                    args += currArg.name + " " + currArg.toStr()
+                    if currArg.next != null {
+                        args += ", "
+                    }
+                }
+
+                retTp = ""
+                if fn.type.ret != null {
+                    retTp = fn.type.ret.toStr()
+                }
+
+                cr.documentation = MarkupContent {
+                    kind: "markdown"
+                    value: "```bah\n"+fn.name+"("+args+")"+retTp+"\n```\n\n["+path+"]("+fn.loc.file+"#L"+intToStr(fn.loc.line)+")"
+                }
+                break
+            }
+        }
+    } else if cr.kind == CompletionItemKindClass {
+        i=0; for i < len(parserCtx.types), i++ {
+            s = parserCtx.types[i]
+            if s.type != BAH_TYPE_STRCT {
+                continue
+            }
+            path = s.loc.toStr()
+            if path == cr.data && s.child.name == cr.label {
+                decl = "```bah\nstruct "+s.child.name+" {\n"
+
+                currField = s.child.next
+                for currField != null, currField = currField.next {
+                    decl += "  "+currField.name + ": " + currField.toStr() + "\n"
+                }
+
+                decl += "}\n```\n\n"
+                cr.documentation = MarkupContent {
+                    kind: "markdown"
+                    value: decl+"["+path+"]("+s.loc.file+"#L"+intToStr(s.loc.line)+")"
+                }
+                break
+            }
+        }
+    }
+
+    if cr.kind == CompletionItemKindVariable || cr.kind == CompletionItemKindConstant {
+        i=0; for i < len(parserCtx.variables), i++ {
+            v = parserCtx.variables[i]
+            path = v.from.toStr()
+            if path == cr.data && v.name == cr.label {
+                cr.documentation = MarkupContent {
+                    kind: "markdown"
+                    value: "```bah\n"+v.name+" "+v.type.toStr()+"\n```\n\n["+path+"]("+v.from.file+"#L"+intToStr(v.from.line)+")"
+                } 
+                break
+            }
+        }
+    }
+
+    sendResponse(cr, id)
+}
+
+handleHover(req request*) {
+    hr = hoverRequest{}
+    req.body.get("params").scan(hr)
+    id = strToInt(req.body.get("id").str())
+
+    fileLoc = hr.textDocument.uri[7:len(hr.textDocument.uri)]
+
+    // fs = fileStream{}
+    // fs.open(fileLoc, "r")
+    // f = fs.readContent()
+    // toks = lexer(f, true)
+    // fs.close()
+    hresp = Hover{}
+    hresp.contents.kind = "markdown"
+
+    i=0; for i < len(parserCtx.rightValues), i++ {
+        val = parserCtx.rightValues[i]
+
+        if val.tok.line-1 != hr.position.line || val.file != fileLoc {
+            continue
+        }
+
+        parentVal = val
+        lastFuncVal bahValue*
+
+        for val != null {
+            if val.value == BAH_VALUE_FUNC_CALL {
+                lastFuncVal = val
+                parentVal = val
+                val = val.left
+            } else if val.value == BAH_VALUE_INDEXED {
+                parentVal = val
+                val = val.left
+            } else if val.value == BAH_VALUE_STRUCT {
+                parentVal = val
+                range = [val.right.tok.linePos, val.right.tok.linePos + len(val.right.tok.cont)]
+                if hr.position.character + 1 >= range[0] && hr.position.character + 1 < range[1] {
+                    val = val.right
+                    break
+                }
+                lastFuncVal = null
+                val = val.left
+            } else {
+                break
+            }
+        }
+        
+        range = [val.tok.linePos, val.tok.linePos + len(val.tok.cont)]
+        if hr.position.character + 1 >= range[0] && hr.position.character + 1 < range[1] {
+            name = val.tok.cont
+            if lastFuncVal != null {
+                tp = "("
+                fn bahFunction*
+
+                if lastFuncVal.left.value == BAH_VALUE_STRUCT {
+                    strctTp = lastFuncVal.left.left.type
+                    if strctTp.isPtr {
+                        strctTp = strctTp.child
+                    }
+                    fn = parserCtx.findMethod(strctTp, name)
+                    name = strctTp.toStr() + "." + name
+                } else {
+                    fn = parserCtx.findFunc(name)
+                }
+
+                currArg = fn.type.child
+
+                if lastFuncVal.left.value == BAH_VALUE_STRUCT {
+                    currArg = currArg.next
+                }
+
+                for currArg != null, currArg = currArg.next {
+                    tp += currArg.name + " " + currArg.toStr()
+                    if currArg.next != null {
+                        tp += ", "
+                    }
+                }
+                tp += ")"
+                if fn.type.ret != null {
+                    tp += " "+fn.type.ret.toStr()
+                }
+                hresp.contents.value = "```bah\n"+name+tp+"\n```"
+
+                
+                hresp.contents.value += "\n\n["+fn.loc.toStr()+"]("+fn.loc.file+"#L"+intToStr(fn.loc.line)+")"
+
+            } else {
+                tp = val.type.toStr()
+                leftMost = parentVal
+                for leftMost.left != null {
+                    leftMost = leftMost.left
+                }
+
+                hresp.contents.value = "```bah\n"+name+" "+tp+"\n```"
+
+                i=0; for i < len(parserCtx.variables), i++ {
+                    v = parserCtx.variables[i]
+
+                    file = v.from.file
+                    line = v.from.line
+
+                    if v.scope != 0 {
+                        if fileLoc != file {
+                            continue
+                        }
+                        if hr.position.line+1 < line || hr.position.line+1 > v.to.line {
+                            continue
+                        }
+                    }
+
+                    if v.name == leftMost.tok.cont {
+                        hresp.contents.value += "\n[__Declaration__ "+v.from.toStr()+"]("+v.from.file+"#L"+intToStr(v.from.line)+")"
+                        break
+                    }
+
+                }
+                defTp = val.type
+                for defTp.isPtr || defTp.type == BAH_TYPE_ARRAY {
+                    defTp = defTp.child
+                }
+                if defTp.loc.file != null {
+                    hresp.contents.value += "\n\n[__Type definition__ "+defTp.loc.toStr()+"]("+defTp.loc.file+"#L"+intToStr(defTp.loc.line)+")"
+                }
+                
+            }
+            break
+        }
+
+    }
+
+    if i == len(parserCtx.rightValues) {
+        i=0; for i < len(parserCtx.leftValues), i++ {
+            val = parserCtx.leftValues[i]
+
+            if val.tok.line-1 != hr.position.line || val.file != fileLoc {
+                continue
+            }
+
+            ogVal = val
+
+            // if val.isStruct {
+            //     val = val.right
+            // }
+            
+            // range = [val.tok.linePos, val.tok.linePos + len(val.tok.cont)]
+            // if hr.position.character + 1 >= range[0] && hr.position.character + 1 < range[1] {
+            //         hresp.contents.value = "```bah\n"+val.tok.cont+" "+val.type.toStr()+"\n```"
+            //         // \n\n["+v.from.toStr()+"]("+v.from.file+"#L"+intToStr(v.from.line)+")"
+            //     break
+            // }
+
+            for val != null {
+                if val.isStruct {
+                    range = [val.right.tok.linePos, val.right.tok.linePos + len(val.right.tok.cont)]
+                    if hr.position.character + 1 >= range[0] && hr.position.character + 1 < range[1] {
+                        val = val.right
+                        break
+                    }
+                    val = val.left
+                } else {
+                    break
+                }
+            }
+            
+            range = [val.tok.linePos, val.tok.linePos + len(val.tok.cont)]
+            if hr.position.character + 1 >= range[0] && hr.position.character + 1 < range[1] {
+                name = val.tok.cont
+                tp = val.type.toStr()
+                leftMost = ogVal
+                for leftMost.left != null {
+                    leftMost = leftMost.left
+                }
+
+                hresp.contents.value = "```bah\n"+name+" "+tp+"\n```"
+
+                i=0; for i < len(parserCtx.variables), i++ {
+                    v = parserCtx.variables[i]
+
+                    file = v.from.file
+                    line = v.from.line
+
+                    if v.scope != 0 {
+                        if fileLoc != file {
+                            continue
+                        }
+                        if hr.position.line+1 < line || hr.position.line+1 > v.to.line {
+                            continue
+                        }
+                    }
+
+                    if v.name == leftMost.tok.cont {
+                        hresp.contents.value += "\n\n["+v.from.toStr()+"]("+v.from.file+"#L"+intToStr(v.from.line)+")"
+                        break
+                    }
+                }
+                break
+            }
+
+        }
+
+    }
+
+    // currLineOffset = 0
+    // i=0; for i < len(toks), i++ {
+    //     if i >= 1 && toks[i-1].line != toks[i].line {
+    //         j=toks[i].pos; for j != -1, j-- {
+    //             if f[j] == <char>10 {
+    //                 currLineOffset = j+1
+    //                 break
+    //             }
+    //         }
+    //     }
+
+    //     linePos = toks[i].pos - currLineOffset
+    //     if toks[i].line-1 == hr.position.line && linePos <= hr.position.character && linePos + len(toks[i].cont) >= hr.position.character {
+    //         if toks[i].type != TOKEN_TYPE_VAR {
+    //             break
+    //         }
+
+    //         j=0; for j < len(parserCtx.variables), j++ {
+    //             v = parserCtx.variables[j]
+                
+    //             file = v.from.file
+    //             line = v.from.line
+
+    //             if v.scope != 0 {
+    //                 if fileLoc != file {
+    //                     continue
+    //                 }
+    //                 if hr.position.line+1 < line || hr.position.line+1 > v.to.line {
+    //                     continue
+    //                 }
+    //             }
+
+    //             if v.name == toks[i].cont {
+    //                 hresp.contents.value = "```bah\n"+v.name+" "+v.type.toStr()+"\n```\n\n["+v.from.toStr()+"]("+v.from.file+"#L"+intToStr(v.from.line)+")"
+    //                 break
+    //             }
+    //         }
+
+    //         if j != len(parserCtx.variables) {
+    //             break
+    //         }
+
+    //         j=0; for j < len(parserCtx.functions), j++ {
+    //             fn = parserCtx.functions[j]
+                
+    //             if fn.name == toks[i].cont {
+    //                 args = ""
+    //                 currArg = fn.type.child
+    //                 for currArg != null, currArg = currArg.next {
+    //                     args += currArg.name + " " + currArg.toStr()
+    //                     if currArg.next != null {
+    //                         args += ", "
+    //                     }
+    //                 }
+
+    //                 retTp = ""
+    //                 if fn.type.ret != null {
+    //                     retTp = fn.type.ret.toStr()
+    //                 }
+    //                 hresp.contents.value = "```bah\n"+fn.name+"("+args+")"+retTp+"\n```\n\n["+fn.loc.toStr()+"]("+fn.loc.file+"#L"+intToStr(fn.loc.line)+")"
+    //                 break
+    //             }
+    //         }
+
+    //         break
+    //     }
+    // }
+
+    sendResponse(hresp, id)
+}
+
+pdps = []PublishDiagnosticsParams
+
+sendDiagnostics() {
+
+    i=0; for i < len(pdps), i++ {
+        clear(pdps[i].diagnostics)
+    }
+
+    i=0; for i < len(parserCtx.errors), i++ {
+        err = parserCtx.errors[i]
+        uri = "file://"+err.from.file
+
+        pdp PublishDiagnosticsParams*
+
+        j=0; for j < len(pdps), j++ {
+            if pdps[j].uri == uri {
+                pdp = &pdps[j]
+                break
+            }
+        }
+
+        if j == len(pdps) {
+            pdps[j] = PublishDiagnosticsParams {
+                uri: uri
+            }
+            pdp = &pdps[j]
+        }
+
+        diag = Diagnostic {
+            message: err.message
+            source: "bah"
+        }
+
+        if err.isWarning {
+            diag.severity = DiagnosticSeverityWarning
+        } else {
+            diag.severity = DiagnosticSeverityError
+        }
+        
+        diag.range.start = Position {
+            line: err.from.line - 1
+            character: err.from.pos
+        }
+        
+        diag.range.end = Position {
+            line: err.to.line - 1
+            character: err.to.pos
+        }
+        diag.range.validate()
+
+        pdp.diagnostics[len(pdp.diagnostics)] = diag
+
+        // diags[len(diags)] = pdp
+    }
+    
+    i=0; for i < len(pdps), i++ {
+        sendDiagnostic(&pdps[i])
+    }
+
+    GC_collect()
+}
+
+main(args []str) int {
+    setupAnalyzer()
+
+    #debug {
+        logMsg("===start===")
+    }
+    
+    for 1==1 {
+        req = getRequest()
+        
+        m = req.body.get("method")
+
+        if m == null {
+            continue
+        }
+
+        name = m.str()
+
+        if name == "initialize" {
+            handleInitialize(req)
+            continue
+        }
+
+        if fileExists(currentWorkingDir) == false {
+            continue
+        }
+        
+        if name == "initialized" {
+            validateFiles(currentWorkingDir)
+            sendDiagnostics()
+        } else if name == "textDocument/didSave" {
+            validateFiles(currentWorkingDir)
+            sendDiagnostics()
+        } else if name == "textDocument/completion" {
+            handleCompletion(req)
+        } else if name == "completionItem/resolve" {
+            handleResolveCompletion(req)
+        } else if name == "textDocument/hover" {
+            handleHover(req)
+        }
+
+    }
+
+    return 0
+}

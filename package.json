@@ -1,0 +1,57 @@
+{
+    "name": "bah",
+    "displayName": "bah-asm-lsp",
+    "description": "Support for bah-asm.",
+    "version": "0.0.1",
+    "main": "./main.js",
+    "engines": {
+        "vscode": "^1.52.0"
+    },
+    "categories": [
+        "Programming Languages",
+        "Debuggers"
+    ],
+    "activationEvents": [
+        "workspaceContains:**/*.bah",
+        "onLanguage:bah",
+        "*"
+    ],
+    "contributes": {
+        "breakpoints": [
+            {
+                "language": "bah"
+            }
+        ],
+        "languages": [
+            {
+                "id": "bah",
+                "aliases": [
+                    "Bah",
+                    "bah"
+                ],
+                "extensions": [
+                    ".bah",
+                    ".bahstrp"
+                ],
+                "configuration": "./language-configuration.json",
+                "commands": [],
+                "icon": {
+                    "light": "./icons/bah.png",
+                    "dark": "./icons/bah.png"
+                }
+            }
+        ],
+        "grammars": [
+            {
+                "language": "bah",
+                "scopeName": "source.bah",
+                "path": "./syntaxes/bah.tmLanguage.json"
+            }
+        ]
+    },
+    "dependencies": {
+        "fs": "0.0.1-security",
+        "vscode": "^1.1.37",
+        "vscode-languageclient": "^6.1.3"
+    }
+}

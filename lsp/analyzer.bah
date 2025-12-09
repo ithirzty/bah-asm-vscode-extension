@@ -1,0 +1,179 @@
+#import "thread.bah"
+#import "json.bah"
+
+#import "./lexer.bah"
+#import "./state.bah"
+#import "./types.bah"
+#import "./error.bah"
+#import "./parser.bah"
+
+#define logMsg(s str)
+
+printDebugContext() {
+    logMsg("Code position: "+parserCtx.currentFilePath+":"+uintToStr(parserCtx.currentLine))
+}
+
+#linux {
+    BAH_OS = "linux"
+}
+
+#darwin {
+    BAH_OS = "darwin"
+}
+
+#windows {
+    BAH_OS = "windows"
+}
+
+setupAnalyzer() {
+    parserCtx = parserContext{}
+    BAH_boolean_hashes[len(BAH_boolean_hashes)] = booleanHash {
+        "#linux", BAH_OS == "linux"
+    }
+
+    BAH_boolean_hashes[len(BAH_boolean_hashes)] = booleanHash {
+        "#darwin", BAH_OS == "darwin"
+    }
+
+    BAH_boolean_hashes[len(BAH_boolean_hashes)] = booleanHash {
+        "#windows", BAH_OS == "windows"
+    }
+
+    #avx {
+        BAH_boolean_hashes[len(BAH_boolean_hashes)] = booleanHash {
+            "#avx", true
+        }
+    }
+
+    #avx! {
+        BAH_boolean_hashes[len(BAH_boolean_hashes)] = booleanHash {
+            "#avx", false
+        }
+    }
+
+    BAH_boolean_hashes[len(BAH_boolean_hashes)] = booleanHash {
+        "#debug", false
+    }
+
+    BAH_boolean_hashes[len(BAH_boolean_hashes)] = booleanHash {
+        "#static", false
+    }
+
+    BAH_boolean_hashes[len(BAH_boolean_hashes)] = booleanHash {
+        "#dynamic", true
+    }
+
+    #x86 {
+        BAH_boolean_hashes[len(BAH_boolean_hashes)] = booleanHash {
+            "#x86", true
+        }
+        BAH_boolean_hashes[len(BAH_boolean_hashes)] = booleanHash {
+            "#arm", false
+        }
+    }
+
+    #arm {
+        BAH_boolean_hashes[len(BAH_boolean_hashes)] = booleanHash {
+            "#arm", true
+        }
+        BAH_boolean_hashes[len(BAH_boolean_hashes)] = booleanHash {
+            "#x86", false
+        }
+    }
+}
+
+analyzeFileWorker(file str) {
+    fs = fileStream{}
+    fs.open(file, "r")
+    content = fs.readContent()
+    fs.close()
+    
+    parserCtx.currentFilePath = absPath(file)
+    parserCtx.currentFile = content
+    tokens = lexer(content, true)
+
+    if absPath(BAH_DIR + "builtin.bah") != absPath(file) {
+        importFile(BAH_DIR + "builtin.bah")
+    }
+
+    parseLines(tokens, 0, len(tokens))
+}
+
+analyzeFile(file str) {
+    parserCtx = parserContext{}
+
+    t = thread {
+        handle: analyzeFileWorker
+    }
+
+    t.createWithArg(file)
+    t.wait()
+}
+
+isMainFile(f str) bool {
+    toks = lexer(f, false)
+    i=0; for i < len(toks), i++ {
+        if toks[i].type == TOKEN_TYPE_VAR && toks[i].cont == "main" && i+1 < len(toks) && toks[i+1].cont == "(" {
+            currLine = toks[i].line
+            i += 2
+            for i < len(toks), i++ {
+                if toks[i].line != currLine {
+                    if toks[i-1].cont == "{" {
+                        return true
+                    }
+                }
+            }
+            return true
+        }
+    }
+    return false
+}
+
+validateFiles(dir str) bool { 
+    fs = fileStream{}
+
+    if fileExists(dir+"/main.bah") && isMainFile(dir+"/main.bah") {
+        analyzeFile(dir+"/main.bah")
+        return true
+    }
+
+    if fileExists(dir+"/src/main.bah") && isMainFile(dir+"/src/main.bah") {
+        analyzeFile(dir+"/src/main.bah")
+        return true
+    }
+
+    files = listFiles(dir)
+
+    i=0; for i < len(files), i++ {
+        if isFolder(dir+"/"+files[i]) {
+            continue
+        }
+        if strHasSuffix(files[i], ".bah") {
+            filePath = dir+"/"+files[i]
+            fs.open(filePath, "r")
+            f = fs.readContent()
+            fs.close()
+            if isMainFile(f) {
+                mainFile = files[i]
+                currentDir = dir
+                #debug {
+                    logMsg("Validating: "+filePath)
+                }
+                analyzeFile(filePath)
+                return true
+            }
+        }
+    }
+
+    if fileExists(dir+"/src") && isFolder(dir+"/src") && validateFiles(dir+"/src") {
+        return true
+    }
+
+    i=0; for i < len(files), i++ {
+        if isFolder(dir+"/"+files[i]) && files[i][0] != '.' && validateFiles(dir+"/"+files[i]) {
+            return true
+        }
+    }
+
+    return false
+}

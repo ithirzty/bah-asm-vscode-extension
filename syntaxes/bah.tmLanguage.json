@@ -1,0 +1,175 @@
+{
+	"$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+	"name": "Bah",
+	"patterns": [
+		{
+			"include": "#funcDecl"
+		},
+		{
+			"include": "#structDecl"
+		},
+		{
+			"include": "#cast"
+		},
+		{
+			"include": "#keywords"
+		},
+		{
+			"include": "#varDecl"
+		},
+		{
+			"include": "#strings"
+		},
+		{
+			"include": "#chars"
+		},
+		{
+			"include": "#structMembs"
+		}
+	],
+	"repository": {
+		"function": {
+			"patterns":[{
+				"name":"entity.name.function",
+				"match":"\\b(function)\\b"
+			}]
+		},
+		"keywords": {
+			"patterns": [{
+				"name": "keyword.control.bah",
+				"match": "\\b(if|else|for|struct|const|return|extend|new|break|continue|function|async|in|chan|map|buffer)\\b"
+			},
+			{
+				"name": "entity.name.type",
+				"match": "((\\b((u?int(32|16)?)|(float(32)?)|str|char|byte|ptr)\\b)|(\\[\\]\\s*)+\\w+)(\\s*\\*)*"
+				},
+			{
+				"name":"entity.name.function",
+				"match":"\\b(\\w+)\\s*\\("
+			},
+			{
+				"name":"comment.line",
+				"match":"(//.*)"
+			},
+			{
+				"name":"keyword.other",
+				"match":"([\\*/=\\+\\-%!<>])"
+			},
+			{
+				"name":"constant.numeric",
+				"match":"\\b([0-9\\.]+)\\b"
+			},
+			{
+				"name":"markup.italic",
+				"match":"(#\\w+)\\b"
+			},
+			{
+				"name":"variable.name",
+				"match":"(\\b(\\w+)\\b)"
+			},
+			{
+				"match": "\\b(true|false|null)\\b",
+				"name": "entity.name.tag"
+			}
+			]
+		},
+		"strings": {
+			"name": "string.quoted.double",
+			"begin": "\"",
+			"end": "\"",
+			"patterns": [
+				{
+					"name": "constant.character.escape",
+					"match": "\\\\."
+				}
+			]
+		},
+		"chars": {
+			"patterns": [
+				{
+					"begin": "'",
+					"end": "'",
+					"name": "string.quoted.single",
+					"patterns": [
+						{
+							"match": "\\\\|'",
+							"name": "invalid"
+						},
+						{
+							"match": "\\G(\\\\([0-7]{3}|[abfnrtv\\\\'\"]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})|.)(?=')",
+							"name": "constant.character"
+						},
+						{
+							"match": "[^']+",
+							"name": "invalid"
+						}
+					]
+				}
+			]
+		},
+		"funcDecl": {
+			"match": "^(\\w+)\\((.+)\\)\\s*((\\[\\])*\\w+)\\s*\\{\\n",
+			"captures": {
+				"1": {
+					"name": "entity.name.function"
+				},
+				"2": {
+					"patterns": [
+						{
+							"match": "(\\w+)\\s+((\\[\\])*\\w+(\\s*\\*)*)(\\s*,\\s*)?",
+							"captures": {
+								"1": {
+									"name": "variable.name"
+								},
+								"2": {
+									"name": "entity.name.type"
+								}
+							}
+
+						}
+					]
+				},
+				"3": {
+					"name": "entity.name.type"
+				}
+			}
+		},
+		"structDecl": {
+			"match": "^\\s*(struct)\\s+(\\w+)(\\s+(extend)\\s+(\\w+))?\\s*",
+			"captures": {
+				"1": {
+					"name": "keyword.control.bah"
+				},
+				"2": {
+					"name": "entity.name.type"
+				},
+				"4": {
+					"name": "keyword.control.bah"
+				},
+				"5": {
+					"name": "entity.name.type"
+				}
+			}
+		},
+		"varDecl": {
+			"match": "^\\s*((?!\\b(if|else|for|struct|const|return|extend|new|break|continue|function|async|in|chan|map|buffer)\\b)\\w+)((\\s+((\\[\\])?\\w+(\\s*\\*)*))(\\s*=\\s*)?|(\\s*=\\s*))",
+			"captures": {
+				"1": {
+					"name": "variable.name"
+				},
+				"4": {
+					"name": "entity.name.type"
+				}
+			}
+		},
+		"cast": {
+			"match": "<((\\[\\])?\\w+(\\s*\\*)*)>",
+			"captures": {
+				"1": {
+					"name": "entity.name.type"
+				}
+			}
+		}
+	},
+	"scopeName": "source.bah"
+}

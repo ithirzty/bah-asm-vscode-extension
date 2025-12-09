@@ -1,0 +1,41 @@
+struct Position {
+    line: uint
+    character: uint
+}
+
+struct Range {
+    start: Position
+    end: Position
+
+    validate() {
+        if this.start.character < 0 {
+            this.start.character = 0
+        }
+        if this.end.character < 0 {
+            this.end.character = 0
+        }
+
+    }
+
+}
+
+const DiagnosticSeverityError = 1
+const DiagnosticSeverityWarning = 2
+const DiagnosticSeverityInformation = 3
+const DiagnosticSeverityHint = 4
+
+struct Diagnostic {
+    severity: int
+    range: Range
+    message: str
+    source: str
+}
+
+struct PublishDiagnosticsParams {
+    uri: str
+    diagnostics: []Diagnostic
+}
+
+sendDiagnostic(param PublishDiagnosticsParams*) {
+    sendRequest("textDocument/publishDiagnostics", param, idCount)
+}
