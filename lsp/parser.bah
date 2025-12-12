@@ -2059,7 +2059,9 @@ parseHashDirective(tokens []bahToken, start uint, end uint) {
         }
         parseLine(tokens, start+1, end)
     } else {
-        throwErrorTok(&tokens[start], "Unknown directive.")
+        if tokens[start].cont != "#" || end - start == 1 || tokens[start+1].cont != "!" {
+            throwErrorTok(&tokens[start], "Unknown directive.")
+        }
     }
 
 }
